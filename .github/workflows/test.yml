@@ -95,25 +95,20 @@ jobs:
         git remote -v
         git branch -vv
         cat .git/config
-        #gh pr checkout $PR_NUMBER
-        #git status
-        #git remote -v
-        #git branch -vv
-        #cat .git/config
         echo "updating VERSION"
         echo "${version%.*}.$PR_NUMBER" > "$VERSION_PATH"
         git config user.email "129547417+qickbot@users.noreply.github.com"
         git config user.name "QICK actions [bot]"
-        #git config push.default upstream
         git add "$VERSION_PATH"
         git commit -am "update version"
         #git checkout -b $PR_REF
         #git push $PR_CLONEURL
         git push
-        #repopath=$(git remote get-url origin|cut -d'/' -f4,5)
-        #headpath=$(gh pr view --json headRepositoryOwner,headRepository -t '{{.headRepositoryOwner.login}}/{{.headRepository.name}}')
-        #new_sha="$(git rev-parse HEAD)"
-        #reporef="/repos/${repopath}/statuses/${new_sha}"
-        #headref="/repos/${headpath}/statuses/${new_sha}"
-        #echo "reporef=$reporef" >> $GITHUB_ENV
-        #echo "headref=$headref" >> $GITHUB_ENV
+        repopath=$(git remote get-url origin|cut -d'/' -f4,5)
+        headpath=$(gh pr view --json headRepositoryOwner,headRepository -t '{{.headRepositoryOwner.login}}/{{.headRepository.name}}')
+        new_sha="$(git rev-parse HEAD)"
+        reporef="/repos/${repopath}/statuses/${new_sha}"
+        headref="/repos/${headpath}/statuses/${new_sha}"
+        echo "reporef=$reporef" >> $GITHUB_ENV
+        echo "headref=$headref" >> $GITHUB_ENV
+        echo $GITHUB_ENV
