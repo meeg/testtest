@@ -1,0 +1,119 @@
+# Automatically update the package version.
+# The version has the format major.minor.PR, where PR is the number of the most recent pull request.
+# This action runs automatically when a pull request is opened, or a commit is added to an open pull request.
+# https://docs.github.com/en/actions/using-workflows/events-that-trigger-workflows#pull_request_target
+#
+# It checks the version number against the PR number; if it does not match, the version number is updated in a new commit.
+# The commit will be credited to the GitHub Actions user.
+# https://github.com/orgs/community/discussions/26560#discussioncomment-3252339
+# 
+# We need write access, which is only available using the pull_request_target trigger.
+# It is dangerous to have write access at the same time that you are checking out untrusted code from a PR.
+# However, we are only extracting a version number and (possibly) committing a new version number back to the PR, which is relatively safe.
+# In other words, we are doing a bad thing ("pull_request_target with an explicit PR checkout") but our workflow is safe ("Reformat and commit the code"):
+# https://securitylab.github.com/research/github-actions-preventing-pwn-requests/
+#
+# If you don't want this action to run (e.g. if you want a different version number for a certain PR), include [skip actions] in the commit message.
+# https://docs.github.com/en/actions/managing-workflow-runs/skipping-workflow-runs
+#
+# If we make a new commit in this action, the action doesn't get run on the new commit (not sure why, actually).
+# This is a problem if we want to use this as a status check.
+# The workaround is to manually apply the status at the end: ugly!
+# Using: https://docs.github.com/en/rest/commits/statuses?apiVersion=2022-11-28#create-a-commit-status
+#
+# Because this action uses the pull_request_target trigger, it's exempt from the workflow approval rules and will run automatically regardless of the submitter:
+# https://docs.github.com/en/actions/managing-workflow-runs/approving-workflow-runs-from-public-forks#about-workflow-runs-from-public-forks
+#
+# We check out the PR head using https://stackoverflow.com/questions/64802322/running-github-actions-on-the-code-in-a-pull-request-from-a-fork
+
+name: Update version test
+
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize]
+    branches:
+      - main
+
+permissions:
+  contents: write
+  pull-requests: write
+  statuses: write
+  checks: write
+  
+jobs:
+  update_version:
+    runs-on: ubuntu-latest
+    env:
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      GH_TOKEN: ${{ github.token }}
+      VERSION_PATH: qick_lib/qick/VERSION
+      CHECK_TOKEN: ${{ secrets.CHECK_TOKEN }}
+      HEAD_REF: ${{ github.head_ref }}
+      REPO: ${{ github.repository }}
+      PR_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+      PR_REF: ${{ github.event.pull_request.head.ref }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      PR_URL: ${{ github.event.pull_request.head.repo.git_url }}
+      PR_CLONEURL: ${{ github.event.pull_request.head.repo.clone_url }}
+    steps:
+    - name: Read and validate the PR's VERSION file
+      run: |
+        set -euo pipefail
+        version="$(gh api \
+          "repos/${{ github.repository }}/contents/qick_lib/qick/VERSION?ref=${HEAD_SHA}" \
+          -H "Accept: application/vnd.github.raw")"
+
+        # Command substitution removes trailing newlines and printf doesn't add a newline, so wc -l should return 0
+        if [ "$(printf '%s' "$version"|wc -l)" -ne 0 ]; then
+          echo "VERSION has more than one nonempty line; refusing to continue." >&2
+          exit 1
+        fi
+
+        # Reject anything that is not exactly MAJOR.MINOR.PATCH (digits only).
+        if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+          echo "VERSION is not a clean X.Y.Z number; refusing to continue." >&2
+          exit 1
+        fi
+
+        # Save the full version string (for rewriting) and the third field (for checking against the PR number)
+        echo "version=$version" >> "$GITHUB_ENV"
+        echo "patch_version=${version##*.}" >> "$GITHUB_ENV"
+    - name: Debug
+      run: gh auth status
+    - name: Check out PR head
+      if: env.patch_version != github.event.pull_request.number
+      uses: actions/checkout@v7
+      #with:
+      #  allow-unsafe-pr-checkout: true
+      #  ref: ${{ github.event.pull_request.head.sha }}
+        #ref: ${{ github.head_ref }}
+        #repository: ${{ github.event.pull_request.head.repo.full_name }}
+    - name: Update VERSION if necessary
+      if: env.patch_version != github.event.pull_request.number
+      run: |
+        git status
+        git remote -v
+        git branch -vv
+        cat .git/config
+        gh pr checkout $PR_NUMBER
+        git status
+        git remote -v
+        git branch -vv
+        cat .git/config
+        echo "updating VERSION"
+        echo "${version%.*}.$PR_NUMBER" > "$VERSION_PATH"
+        git config user.email "129547417+qickbot@users.noreply.github.com"
+        git config user.name "QICK actions [bot]"
+        git config push.default upstream
+        git add "$VERSION_PATH"
+        git commit -am "update version"
+        #git checkout -b $PR_REF
+        #git push $PR_CLONEURL
+        git push
+        #repopath=$(git remote get-url origin|cut -d'/' -f4,5)
+        #headpath=$(gh pr view --json headRepositoryOwner,headRepository -t '{{.headRepositoryOwner.login}}/{{.headRepository.name}}')
+        #new_sha="$(git rev-parse HEAD)"
+        #reporef="/repos/${repopath}/statuses/${new_sha}"
+        #headref="/repos/${headpath}/statuses/${new_sha}"
+        #echo "reporef=$reporef" >> $GITHUB_ENV
+        #echo "headref=$headref" >> $GITHUB_ENV
