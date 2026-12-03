@@ -101,7 +101,7 @@ jobs:
         new_sha="$(git rev-parse HEAD)"
         echo "new_sha=$new_sha" >> $GITHUB_ENV
     - name: Set status for update commit using curl and PAT, upstream path
-      if: env.file_version != github.event.pull_request.number
+      if: env.patch_version != github.event.pull_request.number
       run: |
         # setting the status immediately can result in a "no commit found" 422 error
         sleep 30
